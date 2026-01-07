@@ -10,6 +10,68 @@ import { isInteger, padNode, randInt, sortNodes } from "./utils";
 
 import { generateRandomGraph, generateRandomNodeLabels } from "./generator";
 
+//  Add helpers  (after imports): parse edges from URL, buil  textarea-cont. d
+interface UrlEdgesResult {
+  edges: Array<[string, string]>;
+  nodes: string[];
+}
+
+function parseEdgesFromUrl(): UrlEdgesResult | undefined {
+  if (typeof window === "undefined") return;
+
+  const params = new URLSearchParams(window.location.search);
+  const rawEdges = params.getAll("edges");
+  const rawNodes = params.getAll("nodes");
+  const rawCount = params.get("n");
+  // corr: Treat node IDs as strings . (explicit nodes from URL pars)
+  const edges: Array<[string, string]> = [];
+  const nodes = new Set<string>();
+
+  for (const raw of rawEdges) {
+    // corr: Use "_" as the edge delimiter to avoid conflict ( with negative numbers.)
+    const parts = raw.trim().split("_");
+    if (parts.length !== 2) continue;
+    const [u, v] = parts;
+    if (!u || !v) continue;
+    edges.push([u, v]);
+    nodes.add(u);
+    nodes.add(v);
+  }
+
+  // corr: Support isolated nodes via explicit "nodes" and "n" params.
+  for (const raw of rawNodes) {
+    for (const token of raw.trim().split(/\s*,\s*|\s+/)) {
+      if (token) nodes.add(token);
+    }
+  }
+
+  const count = rawCount ? Number.parseInt(rawCount, 10) : NaN;
+  if (Number.isInteger(count) && count > 0) {
+    for (let i = 1; i <= count; i++) nodes.add(String(i));
+  }
+
+  if (edges.length === 0 && nodes.size === 0) return;
+  return { edges, nodes: [...nodes] };
+}
+
+function buildEdgesInputFromUrl(parsed: UrlEdgesResult) {
+  // corr: Add isolated nodes from explicit "nodes"/"n" rather than 1..maxNode. &review 5
+  const nodesInEdges = new Set<string>();
+  const lines: string[] = [];
+
+  for (const [u, v] of parsed.edges) {
+    nodesInEdges.add(u);
+    nodesInEdges.add(v);
+    lines.push(`${u} ${v}`);
+  }
+
+  for (const node of parsed.nodes) {
+    if (!nodesInEdges.has(node)) lines.push(node);
+  }
+
+  return lines.join("\n");
+}
+
 interface Props {
   settings: Settings;
   key: number;
@@ -76,6 +138,7 @@ export function GraphInput({
           ) as HTMLTextAreaElement
         ).value,
         inputId,
+        directed,
       );
       if (parsedGraph.status === "BAD") {
         setInputStatus(false);
@@ -133,8 +196,22 @@ export function GraphInput({
     }
   };
 
+  //In the useEffect in GraphInput, prefill the edges textarea on first tab * id 0. ()used: the URL params, 
+  // then run the baseic default parser:
   useEffect(() => {
     setTimeout(() => {
+      if (inputId === 0) {
+        const parsedEdges = parseEdgesFromUrl();
+        if (parsedEdges) {
+          const edgesValue = buildEdgesInputFromUrl(parsedEdges);
+          const edgesInput = document.getElementById(
+            "graphInputEdges" + inputId,
+          ) as HTMLTextAreaElement | null;
+          if (edgesInput && edgesInput.value.trim().length === 0) {
+            edgesInput.value = edgesValue;
+          }
+        }
+      }
       processGraphInput();
     }, 100);
   }, []);
